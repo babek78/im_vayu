@@ -147,6 +147,9 @@ jobs:
             cp "$HOME/work/kernel/arch/arm64/boot/dtbo.img" "$HOME/work/AnyKernel3/"
           fi
           cd "$HOME/work/AnyKernel3"
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
+          sed -i 's/device.name1=.*/device.name1=vayu/; s/device.name2=.*/device.name2=bhima/' anykernel.sh
+
           zip -r9 "$GITHUB_WORKSPACE/vayu-KSUN-${{ github.event.inputs.ksun_ref }}-susfs.zip" . -x '.git*' 'README.md' '*placeholder'
 
       - name: Upload zip artifact
