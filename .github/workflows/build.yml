@@ -1,0 +1,95 @@
+name: Build vayu 4.14 + KernelSU-Next v3.4.2
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksun_ref:
+        description: "KernelSU-Next tag or branch"
+        required: true
+        default: "v3.4.2"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex git \
+            libelf-dev libssl-dev python3 unzip zip zstd
+
+      - name: Download sources and Neutron Clang
+        run: |
+          set -euxo pipefail
+          GH="https://github.com"
+          mkdir -p "$HOME/work" && cd "$HOME/work"
+          git clone --depth=1 -b sixteen "${GH}/tejas101k/kernel_xiaomi_vayu.git" kernel
+          git clone --depth=1 -b "${{ github.event.inputs.ksun_ref }}" "${GH}/KernelSU-Next/KernelSU-Next.git" ksun
+          git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" AnyKernel3
+          mkdir -p clang
+          curl -fL "${GH}/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst" \
+            | tar --zstd -xf - -C clang
+
+      - name: Attach KernelSU-Next and configure defconfig
+        run: |
+          set -euxo pipefail
+          cd "$HOME/work/kernel"
+          rm -rf drivers/kernelsu
+          ln -s ../../ksun/kernel drivers/kernelsu
+
+          grep -q 'CONFIG_KSU' drivers/Makefile || \
+            echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
+            sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+
+          DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -name '*vayu*defconfig' | head -n 1 | sed 's|^arch/arm64/configs/||')
+          echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
+
+          {
+            echo ""
+            echo "CONFIG_KSU=y"
+            echo "CONFIG_KSU_MANUAL_HOOK=y"
+          } >> "arch/arm64/configs/$DEFCONFIG"
+
+      - name: Build kernel
+        run: |
+          set -euxo pipefail
+          cd "$HOME/work/kernel"
+          export PATH="$HOME/work/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+
+          make O=out CC=clang LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            "$DEFCONFIG"
+
+          make -j"$(nproc --all)" O=out CC=clang LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz dtbo.img
+
+      - name: Pack AnyKernel3 zip
+        run: |
+          set -euxo pipefail
+          cp "$HOME/work/kernel/out/arch/arm64/boot/Image.gz" "$HOME/work/AnyKernel3/"
+          if [ -f "$HOME/work/kernel/out/arch/arm64/boot/dtbo.img" ]; then
+            cp "$HOME/work/kernel/out/arch/arm64/boot/dtbo.img" "$HOME/work/AnyKernel3/"
+          fi
+          cd "$HOME/work/AnyKernel3"
+          zip -r9 "$GITHUB_WORKSPACE/vayu-KSUN-${{ github.event.inputs.ksun_ref }}.zip" . -x '.git*' 'README.md' '*placeholder'
+
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vayu-KSUN-${{ github.event.inputs.ksun_ref }}
+          path: vayu-KSUN-${{ github.event.inputs.ksun_ref }}.zip
