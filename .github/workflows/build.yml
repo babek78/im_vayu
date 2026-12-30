@@ -62,18 +62,20 @@ jobs:
 
       - name: Build kernel
         run: |
-         set -euxo pipefail
+      - name: Build kernel
+        run: |
+          set -euxo pipefail
           cd "$HOME/work/kernel"
+          rm -rf out
           export PATH="$HOME/work/clang/bin:$PATH"
-          ls -la arch/
 
-          make O=out ARCH=arm64 SUBARCH=arm64 \
+          make ARCH=arm64 SUBARCH=arm64 \
             CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             "$DEFCONFIG"
 
-          make -j"$(nproc --all)" O=out ARCH=arm64 SUBARCH=arm64 \
+          make -j"$(nproc --all)" ARCH=arm64 SUBARCH=arm64 \
             CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
@@ -82,12 +84,13 @@ jobs:
       - name: Pack AnyKernel3 zip
         run: |
           set -euxo pipefail
-          cp "$HOME/work/kernel/out/arch/arm64/boot/Image.gz" "$HOME/work/AnyKernel3/"
-          if [ -f "$HOME/work/kernel/out/arch/arm64/boot/dtbo.img" ]; then
-            cp "$HOME/work/kernel/out/arch/arm64/boot/dtbo.img" "$HOME/work/AnyKernel3/"
+          cp "$HOME/work/kernel/arch/arm64/boot/Image.gz" "$HOME/work/AnyKernel3/"
+          if [ -f "$HOME/work/kernel/arch/arm64/boot/dtbo.img" ]; then
+            cp "$HOME/work/kernel/arch/arm64/boot/dtbo.img" "$HOME/work/AnyKernel3/"
           fi
           cd "$HOME/work/AnyKernel3"
           zip -r9 "$GITHUB_WORKSPACE/vayu-KSUN-${{ github.event.inputs.ksun_ref }}.zip" . -x '.git*' 'README.md' '*placeholder'
+
 
       - name: Upload zip artifact
         uses: actions/upload-artifact@v4
