@@ -1,4 +1,4 @@
-name: Build vayu 4.14 + KernelSU-Next dev
+name: Build vayu 4.14 + KernelSU-Next dev + SuSFS
 
 on:
   workflow_dispatch:
@@ -24,21 +24,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache curl flex git \
-            libelf-dev libssl-dev python3 unzip zip zstd
+            libelf-dev libssl-dev patch python3 unzip zip zstd
 
-      - name: Download sources and Neutron Clang
+      - name: Download sources, SuSFS 4.14 and Neutron Clang
         run: |
           set -euxo pipefail
           GH="https://github.com"
+          GL="https://gitlab.com"
           mkdir -p "$HOME/work" && cd "$HOME/work"
           git clone --depth=1 "${GH}/AnymoreProject/kernel_xiaomi_vayu.git" kernel
           git clone --depth=1 -b "${{ github.event.inputs.ksun_ref }}" "${GH}/KernelSU-Next/KernelSU-Next.git" ksun
+          git clone --depth=1 -b kernel-4.14 "${GL}/simonpunk/susfs4ksu.git" susfs4ksu
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" AnyKernel3
           mkdir -p clang
           curl -fL "${GH}/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst" \
             | tar --zstd -xf - -C clang
 
-      - name: Attach KernelSU-Next and configure defconfig
+      - name: Attach KernelSU-Next, apply SuSFS 4.14 and configure defconfig
         run: |
           set -euxo pipefail
           cd "$HOME/work/kernel"
@@ -51,6 +53,21 @@ jobs:
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
             sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
+          cp -f "$HOME/work/susfs4ksu/kernel_patches/fs/"* fs/
+          cp -f "$HOME/work/susfs4ksu/kernel_patches/include/linux/"* include/linux/
+
+          if [ -f "$HOME/work/susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" ]; then
+            (cd "$HOME/work/ksun" && patch -p1 --forward --batch < "$HOME/work/susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch") || \
+              echo "=== KSU PATCH REJECTS ==="
+            find "$HOME/work/ksun" -name '*.rej' -print -exec cat {} +
+          fi
+
+          KERNEL_PATCH=$(find "$HOME/work/susfs4ksu/kernel_patches" -maxdepth 1 -name '50_add_susfs_in_kernel*.patch' | head -n 1)
+          if [ -n "$KERNEL_PATCH" ]; then
+            patch -p1 --forward --batch < "$KERNEL_PATCH" || echo "=== KERNEL PATCH REJECTS ==="
+            find . -name '*.rej' -print -exec cat {} +
+          fi
+
           DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -name '*vayu*defconfig' | head -n 1 | sed 's|^arch/arm64/configs/||')
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
 
@@ -58,6 +75,16 @@ jobs:
             echo ""
             echo "CONFIG_KSU=y"
             echo "CONFIG_KSU_MANUAL_HOOK=y"
+            echo "CONFIG_KSU_SUSFS=y"
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_OVERLAYFS=y"
+            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
+            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
+            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
           } >> "arch/arm64/configs/$DEFCONFIG"
 
       - name: Restore ccache
@@ -120,10 +147,10 @@ jobs:
             cp "$HOME/work/kernel/arch/arm64/boot/dtbo.img" "$HOME/work/AnyKernel3/"
           fi
           cd "$HOME/work/AnyKernel3"
-          zip -r9 "$GITHUB_WORKSPACE/vayu-KSUN-${{ github.event.inputs.ksun_ref }}.zip" . -x '.git*' 'README.md' '*placeholder'
+          zip -r9 "$GITHUB_WORKSPACE/vayu-KSUN-${{ github.event.inputs.ksun_ref }}-susfs.zip" . -x '.git*' 'README.md' '*placeholder'
 
       - name: Upload zip artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vayu-KSUN-${{ github.event.inputs.ksun_ref }}
-          path: vayu-KSUN-${{ github.event.inputs.ksun_ref }}.zip
+          name: vayu-KSUN-${{ github.event.inputs.ksun_ref }}-susfs
+          path: vayu-KSUN-${{ github.event.inputs.ksun_ref }}-susfs.zip
