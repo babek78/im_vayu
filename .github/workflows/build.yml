@@ -62,8 +62,6 @@ jobs:
 
       - name: Build kernel
         run: |
-      - name: Build kernel
-        run: |
           set -euxo pipefail
           cd "$HOME/work/kernel"
           rm -rf out
@@ -75,11 +73,21 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             "$DEFCONFIG"
 
+          set +e
           make -j"$(nproc --all)" ARCH=arm64 SUBARCH=arm64 \
             CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            Image.gz
+            Image.gz 2>&1 | tee "$HOME/work/build.log"
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RC" -ne 0 ]; then
+            echo "=== TAPILAN XƏTALAR ==="
+            grep -nE "error:|fatal error:|Error [0-9]+" "$HOME/work/build.log" | head -n 40
+            exit "$RC"
+          fi
+
 
       - name: Pack AnyKernel3 zip
         run: |
