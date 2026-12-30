@@ -6,7 +6,7 @@ on:
       ksun_ref:
         description: "KernelSU-Next tag or branch"
         required: true
-        default: "v3.4.2"
+        default: "dev"
 
 jobs:
   build:
@@ -31,7 +31,7 @@ jobs:
           set -euxo pipefail
           GH="https://github.com"
           mkdir -p "$HOME/work" && cd "$HOME/work"
-          git clone --depth=1 -b sixteen "${GH}/tejas101k/kernel_xiaomi_vayu.git" kernel
+          git clone --depth=1 "${GH}/AnymoreProject/kernel_xiaomi_vayu.git" kernel
           git clone --depth=1 -b "${{ github.event.inputs.ksun_ref }}" "${GH}/KernelSU-Next/KernelSU-Next.git" ksun
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" AnyKernel3
           mkdir -p clang
