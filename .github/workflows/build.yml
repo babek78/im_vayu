@@ -62,18 +62,19 @@ jobs:
 
       - name: Build kernel
         run: |
-          set -euxo pipefail
+         set -euxo pipefail
           cd "$HOME/work/kernel"
           export PATH="$HOME/work/clang/bin:$PATH"
-          export ARCH=arm64
-          export SUBARCH=arm64
+          ls -la arch/
 
-          make O=out CC=clang LLVM=1 LLVM_IAS=1 \
+          make O=out ARCH=arm64 SUBARCH=arm64 \
+            CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             "$DEFCONFIG"
 
-          make -j"$(nproc --all)" O=out CC=clang LLVM=1 LLVM_IAS=1 \
+          make -j"$(nproc --all)" O=out ARCH=arm64 SUBARCH=arm64 \
+            CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             Image.gz dtbo.img
