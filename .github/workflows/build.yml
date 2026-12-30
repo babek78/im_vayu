@@ -1,4 +1,4 @@
-name: Build vayu 4.14 + KernelSU-Next v3.4.2
+name: Build vayu 4.14 + KernelSU-Next dev
 
 on:
   workflow_dispatch:
@@ -60,35 +60,57 @@ jobs:
             echo "CONFIG_KSU_MANUAL_HOOK=y"
           } >> "arch/arm64/configs/$DEFCONFIG"
 
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: vayu-ccache-${{ github.run_id }}
+          restore-keys: |
+            vayu-ccache-
+
       - name: Build kernel
         run: |
           set -euxo pipefail
           cd "$HOME/work/kernel"
           rm -rf out
           export PATH="$HOME/work/clang/bin:$PATH"
+          export USE_CCACHE=1
+          export CCACHE_DIR="$HOME/.ccache"
+          ccache -M 4G
+
           sed -i 's|<spi-xiaomi-tp.h>|"spi-xiaomi-tp.h"|g' drivers/input/touchscreen/spi-xiaomi-tp.c
+          CAM_DIR="$PWD/drivers/media/platform/msm/camera/cam_utils"
+          grep -q "ccflags-y.*cam_utils" "$CAM_DIR/Makefile" || \
+            echo "ccflags-y += -I$CAM_DIR" >> "$CAM_DIR/Makefile"
 
           make ARCH=arm64 SUBARCH=arm64 \
-            CC=clang LLVM=1 LLVM_IAS=1 \
+            CC="ccache clang" LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             "$DEFCONFIG"
 
           set +e
           make -j"$(nproc --all)" ARCH=arm64 SUBARCH=arm64 \
-            CC=clang LLVM=1 LLVM_IAS=1 \
+            CC="ccache clang" LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             Image.gz 2>&1 | tee "$HOME/work/build.log"
           RC=${PIPESTATUS[0]}
           set -e
 
+          ccache -s || true
           if [ "$RC" -ne 0 ]; then
             echo "=== TAPILAN XƏTALAR ==="
             grep -nE "error:|fatal error:|Error [0-9]+" "$HOME/work/build.log" | head -n 40
             exit "$RC"
           fi
 
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: vayu-ccache-${{ github.run_id }}
 
       - name: Pack AnyKernel3 zip
         run: |
@@ -99,7 +121,6 @@ jobs:
           fi
           cd "$HOME/work/AnyKernel3"
           zip -r9 "$GITHUB_WORKSPACE/vayu-KSUN-${{ github.event.inputs.ksun_ref }}.zip" . -x '.git*' 'README.md' '*placeholder'
-
 
       - name: Upload zip artifact
         uses: actions/upload-artifact@v4
