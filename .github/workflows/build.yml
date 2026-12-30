@@ -66,6 +66,7 @@ jobs:
           cd "$HOME/work/kernel"
           rm -rf out
           export PATH="$HOME/work/clang/bin:$PATH"
+          sed -i 's|<spi-xiaomi-tp.h>|"spi-xiaomi-tp.h"|g' drivers/input/touchscreen/spi-xiaomi-tp.c
 
           make ARCH=arm64 SUBARCH=arm64 \
             CC=clang LLVM=1 LLVM_IAS=1 \
